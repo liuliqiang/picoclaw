@@ -47,6 +47,26 @@ func listCommand() Definition {
 				Description: "Registered agents",
 				Handler:     agentsHandler(),
 			},
+			{
+				Name:        "sessions",
+				Description: "Available sessions for current scope",
+				Handler: func(_ context.Context, req Request, rt *Runtime) error {
+					if rt == nil || rt.ListSessions == nil {
+						return req.Reply(unavailableMsg)
+					}
+					keys := rt.ListSessions()
+					if len(keys) == 0 {
+						return req.Reply("No sessions found")
+					}
+					var sb strings.Builder
+					sb.WriteString("Sessions:\n")
+					for _, k := range keys {
+						sb.WriteString(fmt.Sprintf("- %s\n", k))
+					}
+					sb.WriteString("\nUse /switch session <key> to switch")
+					return req.Reply(sb.String())
+				},
+			},
 		},
 	}
 }

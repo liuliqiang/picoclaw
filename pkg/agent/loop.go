@@ -55,7 +55,8 @@ type AgentLoop struct {
 
 // processOptions configures how a message is processed
 type processOptions struct {
-	SessionKey        string   // Session identifier for history/context
+	ScopeKey          string   // Base session key before key override resolution
+	SessionKey        string   // Session identifier for history/context (may include override suffix)
 	Channel           string   // Target channel for tool execution
 	ChatID            string   // Target chat ID for tool execution
 	SenderID          string   // Current sender ID for dynamic context
@@ -739,6 +740,9 @@ func (al *AgentLoop) processMessage(ctx context.Context, msg bus.InboundMessage)
 	// Resolve session key from route, while preserving explicit agent-scoped keys.
 	scopeKey := resolveScopeKey(route, msg.SessionKey)
 	sessionKey := scopeKey
+	if agent.KeyOverrides != nil {
+		sessionKey = agent.KeyOverrides.Resolve(scopeKey)
+	}
 
 	logger.InfoCF("agent", "Routed message",
 		map[string]any{
@@ -751,6 +755,7 @@ func (al *AgentLoop) processMessage(ctx context.Context, msg bus.InboundMessage)
 		})
 
 	opts := processOptions{
+		ScopeKey:          scopeKey,
 		SessionKey:        sessionKey,
 		Channel:           msg.Channel,
 		ChatID:            msg.ChatID,
@@ -1952,6 +1957,46 @@ func (al *AgentLoop) buildCommandsRuntime(agent *AgentInstance, opts *processOpt
 			agent.Sessions.SetHistory(opts.SessionKey, make([]providers.Message, 0))
 			agent.Sessions.SetSummary(opts.SessionKey, "")
 			agent.Sessions.Save(opts.SessionKey)
+			return nil
+		}
+
+		rt.NewSession = func() (string, error) {
+			if opts == nil {
+				return "", fmt.Errorf("process options not available")
+			}
+			if agent.KeyOverrides == nil {
+				return "", fmt.Errorf("key overrides not initialized for agent")
+			}
+			// Save current session before switching
+			if agent.Sessions != nil {
+				agent.Sessions.Save(opts.SessionKey)
+			}
+			// Generate new session key from the base scope key
+			newKey := agent.KeyOverrides.Renew(opts.ScopeKey)
+			opts.SessionKey = newKey
+			return newKey, nil
+		}
+
+		rt.ListSessions = func() []string {
+			if opts == nil || agent.KeyOverrides == nil {
+				return nil
+			}
+			return agent.KeyOverrides.ListSessionKeys(opts.ScopeKey)
+		}
+
+		rt.SwitchSession = func(sessionKey string) error {
+			if opts == nil {
+				return fmt.Errorf("process options not available")
+			}
+			if agent.KeyOverrides == nil {
+				return fmt.Errorf("key overrides not initialized for agent")
+			}
+			// Save current session before switching
+			if agent.Sessions != nil {
+				agent.Sessions.Save(opts.SessionKey)
+			}
+			agent.KeyOverrides.SetOverride(opts.ScopeKey, sessionKey)
+			opts.SessionKey = sessionKey
 			return nil
 		}
 	}

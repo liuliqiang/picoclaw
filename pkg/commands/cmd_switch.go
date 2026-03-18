@@ -8,7 +8,7 @@ import (
 func switchCommand() Definition {
 	return Definition{
 		Name:        "switch",
-		Description: "Switch model",
+		Description: "Switch model or session",
 		SubCommands: []SubCommand{
 			{
 				Name:        "model",
@@ -35,6 +35,25 @@ func switchCommand() Definition {
 				Description: "Moved to /check channel",
 				Handler: func(_ context.Context, req Request, _ *Runtime) error {
 					return req.Reply("This command has moved. Please use: /check channel <name>")
+				},
+			},
+			{
+				Name:        "session",
+				Description: "Switch to a different session",
+				ArgsUsage:   "<session_key>",
+				Handler: func(_ context.Context, req Request, rt *Runtime) error {
+					if rt == nil || rt.SwitchSession == nil {
+						return req.Reply(unavailableMsg)
+					}
+					// Parse: /switch session <key>
+					key := nthToken(req.Text, 2) // tokens: [/switch, session, <key>]
+					if key == "" {
+						return req.Reply("Usage: /switch session <session_key>\nUse /list sessions to see available sessions")
+					}
+					if err := rt.SwitchSession(key); err != nil {
+						return req.Reply("Failed to switch session: " + err.Error())
+					}
+					return req.Reply(fmt.Sprintf("Switched to session: %s", key))
 				},
 			},
 		},
