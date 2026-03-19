@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"sync"
@@ -178,6 +179,16 @@ func (r *ToolRegistry) ExecuteWithContext(
 				"tool": name,
 			})
 		return ErrorResult(fmt.Sprintf("tool %q not found", name)).WithError(fmt.Errorf("tool not found"))
+	}
+
+	// Pre-validate required parameters before execution
+	if errResult := validateRequiredParams(name, tool, args); errResult != nil {
+		logger.ErrorCF("tool", "Tool parameter validation failed",
+			map[string]any{
+				"tool": name,
+				"args": args,
+			})
+		return errResult
 	}
 
 	// Inject channel/chatID into ctx so tools read them via ToolChannel(ctx)/ToolChatID(ctx).
@@ -363,6 +374,34 @@ func (r *ToolRegistry) Count() int {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return len(r.tools)
+}
+
+// validateRequiredParams checks that all required parameters (from the tool's
+// JSON Schema) are present in args. Returns an ErrorResult with the full
+// parameter schema on failure, nil on success.
+func validateRequiredParams(name string, tool Tool, args map[string]any) *ToolResult {
+	params := tool.Parameters()
+	if params == nil {
+		return nil
+	}
+	required, ok := params["required"]
+	if !ok {
+		return nil
+	}
+	requiredList, ok := required.([]string)
+	if !ok {
+		return nil
+	}
+	for _, field := range requiredList {
+		if _, exists := args[field]; !exists {
+			schema, _ := json.Marshal(params)
+			return ErrorResult(fmt.Sprintf(
+				"Missing required parameter: %q\nTool %q expects: %s",
+				field, name, string(schema),
+			))
+		}
+	}
+	return nil
 }
 
 // GetSummaries returns human-readable summaries of all registered tools.

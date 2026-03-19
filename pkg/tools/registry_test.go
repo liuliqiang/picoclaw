@@ -621,3 +621,94 @@ func TestToolRegistry_Execute_PanicDoesNotAffectOtherTools(t *testing.T) {
 		t.Errorf("expected 'success', got %q", result2.ForLLM)
 	}
 }
+
+func TestValidateRequiredParams(t *testing.T) {
+	tool := &mockRegistryTool{
+		name: "exec",
+		desc: "execute a command",
+		params: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"command": map[string]any{
+					"type":        "string",
+					"description": "The shell command to execute",
+				},
+			},
+			"required": []string{"command"},
+		},
+		result: &ToolResult{ForLLM: "ok"},
+	}
+
+	// Missing required param should fail
+	result := validateRequiredParams("exec", tool, map[string]any{})
+	if result == nil {
+		t.Fatal("expected error for missing required param, got nil")
+	}
+	if !result.IsError {
+		t.Error("expected IsError=true")
+	}
+	if !strings.Contains(result.ForLLM, `"command"`) {
+		t.Errorf("error should mention missing field, got: %s", result.ForLLM)
+	}
+	if !strings.Contains(result.ForLLM, `"required"`) {
+		t.Errorf("error should contain schema, got: %s", result.ForLLM)
+	}
+
+	// With required param present should pass
+	result = validateRequiredParams("exec", tool, map[string]any{"command": "ls"})
+	if result != nil {
+		t.Errorf("expected nil for valid args, got: %s", result.ForLLM)
+	}
+
+	// No required field in schema should pass
+	toolNoRequired := &mockRegistryTool{
+		name:   "optional",
+		params: map[string]any{"type": "object"},
+	}
+	result = validateRequiredParams("optional", toolNoRequired, map[string]any{})
+	if result != nil {
+		t.Errorf("expected nil for tool without required params, got: %s", result.ForLLM)
+	}
+
+	// Nil params should pass
+	toolNilParams := &mockRegistryTool{name: "nil"}
+	result = validateRequiredParams("nil", toolNilParams, map[string]any{})
+	if result != nil {
+		t.Errorf("expected nil for tool with nil params, got: %s", result.ForLLM)
+	}
+}
+
+func TestExecuteWithContext_PreValidation(t *testing.T) {
+	r := NewToolRegistry()
+	tool := &mockRegistryTool{
+		name: "exec",
+		desc: "execute a command",
+		params: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"command": map[string]any{"type": "string"},
+			},
+			"required": []string{"command"},
+		},
+		result: &ToolResult{ForLLM: "executed"},
+	}
+	r.Register(tool)
+
+	// Empty args should be caught by pre-validation, tool.Execute should NOT be called
+	result := r.Execute(context.Background(), "exec", map[string]any{})
+	if !result.IsError {
+		t.Error("expected error for empty args")
+	}
+	if !strings.Contains(result.ForLLM, "Missing required parameter") {
+		t.Errorf("expected pre-validation error, got: %s", result.ForLLM)
+	}
+
+	// Valid args should execute the tool
+	result = r.Execute(context.Background(), "exec", map[string]any{"command": "ls"})
+	if result.IsError {
+		t.Errorf("expected success, got error: %s", result.ForLLM)
+	}
+	if result.ForLLM != "executed" {
+		t.Errorf("expected 'executed', got %q", result.ForLLM)
+	}
+}
