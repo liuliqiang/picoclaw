@@ -23,6 +23,13 @@ func NewClaudeProviderWithBaseURL(token, apiBase string) *ClaudeProvider {
 	}
 }
 
+// NewClaudeProviderWithAPIKey creates a provider using X-API-Key authentication.
+func NewClaudeProviderWithAPIKey(apiKey, apiBase string, timeoutSeconds int) *ClaudeProvider {
+	return &ClaudeProvider{
+		delegate: anthropicprovider.NewProviderWithAPIKeyAndTimeout(apiKey, apiBase, timeoutSeconds),
+	}
+}
+
 func NewClaudeProviderWithTokenSource(token string, tokenSource func() (string, error)) *ClaudeProvider {
 	return &ClaudeProvider{
 		delegate: anthropicprovider.NewProviderWithTokenSource(token, tokenSource),

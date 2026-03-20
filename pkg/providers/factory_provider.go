@@ -143,14 +143,25 @@ func CreateProviderFromConfig(cfg *config.ModelConfig) (LLMProvider, string, err
 			}
 			return provider, modelID, nil
 		}
-		// Use API key with HTTP API
+
+		if cfg.APIKey == "" {
+			return nil, "", fmt.Errorf("api_key is required for anthropic protocol (model: %s)", cfg.Model)
+		}
 		apiBase := cfg.APIBase
 		if apiBase == "" {
 			apiBase = "https://api.anthropic.com/v1"
 		}
-		if cfg.APIKey == "" {
-			return nil, "", fmt.Errorf("api_key is required for anthropic protocol (model: %s)", cfg.Model)
+
+		// Use API key with SDK (X-API-Key header)
+		if cfg.AuthMethod == "api_key" {
+			return NewClaudeProviderWithAPIKey(
+				cfg.APIKey,
+				apiBase,
+				cfg.RequestTimeout,
+			), modelID, nil
 		}
+
+		// Use API key with HTTP API
 		return NewHTTPProviderWithMaxTokensFieldAndRequestTimeout(
 			cfg.APIKey,
 			apiBase,

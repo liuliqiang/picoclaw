@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"time"
 
 	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/anthropics/anthropic-sdk-go/option"
@@ -47,6 +48,37 @@ func NewProviderWithBaseURL(token, apiBase string) *Provider {
 		option.WithAuthToken(token),
 		option.WithBaseURL(baseURL),
 	)
+	return &Provider{
+		client:  &client,
+		baseURL: baseURL,
+	}
+}
+
+// NewProviderWithAPIKey creates a provider that authenticates via X-API-Key header.
+// Use this for direct Anthropic API access or Anthropic-compatible proxies.
+func NewProviderWithAPIKey(apiKey, apiBase string) *Provider {
+	baseURL := normalizeBaseURL(apiBase)
+	client := anthropic.NewClient(
+		option.WithAPIKey(apiKey),
+		option.WithBaseURL(baseURL),
+	)
+	return &Provider{
+		client:  &client,
+		baseURL: baseURL,
+	}
+}
+
+// NewProviderWithAPIKeyAndTimeout creates a provider with API key auth and custom timeout.
+func NewProviderWithAPIKeyAndTimeout(apiKey, apiBase string, timeoutSeconds int) *Provider {
+	baseURL := normalizeBaseURL(apiBase)
+	opts := []option.RequestOption{
+		option.WithAPIKey(apiKey),
+		option.WithBaseURL(baseURL),
+	}
+	if timeoutSeconds > 0 {
+		opts = append(opts, option.WithRequestTimeout(time.Duration(timeoutSeconds)*time.Second))
+	}
+	client := anthropic.NewClient(opts...)
 	return &Provider{
 		client:  &client,
 		baseURL: baseURL,
